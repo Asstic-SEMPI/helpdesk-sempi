@@ -20,12 +20,13 @@ export async function criarChamado(formData: FormData) {
   try {
     const nome_solicitante = formData.get('nome_solicitante') as string;
     const email_solicitante = (formData.get('email_solicitante') as string || '').trim().toLowerCase();
+    const telefone = (formData.get('telefone') as string || '').trim();
     const departamento = formData.get('departamento') as string;
     const categoria = formData.get('categoria') as TicketCategory;
     const descricao = formData.get('descricao') as string;
     const arquivo = formData.get('arquivo') as File | null;
 
-    if (!nome_solicitante || !email_solicitante || !departamento || !categoria || !descricao) {
+    if (!nome_solicitante || !email_solicitante || !telefone || !departamento || !categoria || !descricao) {
       return { success: false, error: 'Preencha todos os campos obrigatórios.' };
     }
 
@@ -33,16 +34,20 @@ export async function criarChamado(formData: FormData) {
       return { success: false, error: 'Por favor, informe um endereço de e-mail válido.' };
     }
 
+    if (!/^\(\d{2}\)\s9\d{4}-\d{4}$/.test(telefone)) {
+      return { success: false, error: 'Por favor, informe um telefone celular válido no formato (21) 9xxxx-xxxx.' };
+    }
+
     if (arquivo && arquivo.size > 3 * 1024 * 1024) {
       return { success: false, error: 'O anexo não pode ultrapassar 3 MB.' };
     }
 
-    // Inserir ticket no banco (usamos o campo telefone existente como fallback seguro de schema)
+    // Inserir ticket no banco salvando o telefone celular na coluna telefone
     const { data: ticket, error: ticketError } = await supabaseAdmin
       .from('tickets')
       .insert({
         nome_solicitante,
-        telefone: email_solicitante.slice(0, 20), // compatibilidade com constraint legada varchar(20)
+        telefone,
         departamento,
         categoria,
         descricao,
@@ -147,6 +152,7 @@ export async function criarChamado(formData: FormData) {
               <h2 style="color: #0284c7;">Novo Chamado de TI Aberto</h2>
               <p><strong>Protocolo:</strong> ${ticket.protocolo}</p>
               <p><strong>Solicitante:</strong> ${nome_solicitante} (${email_solicitante})</p>
+              <p><strong>Telefone Celular:</strong> ${telefone}</p>
               <p><strong>Departamento / Secretaria:</strong> ${departamento}</p>
               <p><strong>Categoria:</strong> ${categoria}</p>
               <p><strong>Descrição:</strong></p>
@@ -195,7 +201,9 @@ export async function obterChamadoPorToken(token: string) {
       .eq('action', 'ABERTURA_CHAMADO')
       .single();
 
-    const emailSolicitante = logAbertura?.new_state?.email_solicitante || ticket.telefone;
+    const emailSolicitante =
+      logAbertura?.new_state?.email_solicitante ||
+      (ticket.telefone?.includes('@') ? ticket.telefone : '');
 
     const [interacoesRes, anexosRes] = await Promise.all([
       supabaseAdmin
@@ -213,6 +221,7 @@ export async function obterChamadoPorToken(token: string) {
     return {
       ticket: {
         ...ticket,
+        telefone: ticket.telefone?.includes('@') ? undefined : ticket.telefone,
         email_solicitante: emailSolicitante,
       },
       interacoes: interacoesRes.data || [],
@@ -457,7 +466,9 @@ export async function obterChamadoAdminPorId(ticketId: string) {
       .eq('action', 'ABERTURA_CHAMADO')
       .single();
 
-    const emailSolicitante = logAbertura?.new_state?.email_solicitante || ticket.telefone;
+    const emailSolicitante =
+      logAbertura?.new_state?.email_solicitante ||
+      (ticket.telefone?.includes('@') ? ticket.telefone : '');
 
     const [interacoesRes, anexosRes, logsRes] = await Promise.all([
       supabaseAdmin
@@ -480,6 +491,7 @@ export async function obterChamadoAdminPorId(ticketId: string) {
     return {
       ticket: {
         ...ticket,
+        telefone: ticket.telefone?.includes('@') ? undefined : ticket.telefone,
         email_solicitante: emailSolicitante,
       },
       interacoes: interacoesRes.data || [],
@@ -561,7 +573,21 @@ export async function atualizarAtendimentoTecnico({
 
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
     const linkValidacao = `${appUrl}/acompanhar/${ticketAntigo.tracking_token}`;
-    const destinoEmail = emailSolicitante || ticketAntigo.telefone;
+
+    let destinoEmail = emailSolicitante;
+    if (!destinoEmail) {
+      const { data: logAbertura } = await supabaseAdmin
+        .from('audit_logs')
+        .select('new_state')
+        .eq('ticket_id', ticketId)
+        .eq('action', 'ABERTURA_CHAMADO')
+        .limit(1)
+        .maybeSingle();
+
+      destinoEmail =
+        (logAbertura?.new_state as { email_solicitante?: string } | null)?.email_solicitante ||
+        (ticketAntigo.telefone?.includes('@') ? ticketAntigo.telefone : '');
+    }
 
     // Disparar e-mail ao solicitante sempre que o chamado for movido para AGUARDANDO_CONFIRMACAO
     if (novoStatus === 'AGUARDANDO_CONFIRMACAO' && destinoEmail && destinoEmail.includes('@')) {

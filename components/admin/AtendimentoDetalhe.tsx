@@ -20,6 +20,7 @@ import {
   Loader2,
   FileText,
   Download,
+  Phone,
 } from 'lucide-react';
 import { STATUS_CONFIG, formatarDataHora } from '@/lib/utils';
 import {
@@ -357,6 +358,14 @@ export function AtendimentoDetalhe({
                 <span className="font-semibold text-[#003B73] flex items-center gap-1.5 mt-0.5 break-all">
                   <Mail className="w-3.5 h-3.5 flex-shrink-0" />
                   {ticket.email_solicitante || 'Não informado'}
+                </span>
+              </div>
+
+              <div>
+                <span className="text-slate-500 block">Telefone Celular</span>
+                <span className="font-semibold text-slate-800 flex items-center gap-1.5 mt-0.5">
+                  <Phone className="w-3.5 h-3.5 text-[#003B73] flex-shrink-0" />
+                  {ticket.telefone || 'Não informado'}
                 </span>
               </div>
 

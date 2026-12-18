@@ -57,7 +57,22 @@ export async function processarChamadosPendentesValidacao(): Promise<ResultadoRo
 
     const decorridoDias = decorridoMs / UM_DIA_MS;
     const linkValidacao = `${appUrl}/acompanhar/${ticket.tracking_token}`;
-    const destinoEmail = ticket.telefone?.includes('@') ? ticket.telefone : null;
+
+    const { data: logAbertura } = await supabaseAdmin
+      .from('audit_logs')
+      .select('new_state')
+      .eq('ticket_id', ticket.id)
+      .eq('action', 'ABERTURA_CHAMADO')
+      .limit(1)
+      .maybeSingle();
+
+    const emailLog = (logAbertura?.new_state as { email_solicitante?: string } | null)?.email_solicitante;
+    const destinoEmail =
+      emailLog && emailLog.includes('@')
+        ? emailLog
+        : ticket.telefone?.includes('@')
+          ? ticket.telefone
+          : null;
 
     // REGRA 2: Se passaram 5 dias corridos (>= 120 horas) -> APROVAÇÃO AUTOMÁTICA
     if (decorridoDias >= 5) {
